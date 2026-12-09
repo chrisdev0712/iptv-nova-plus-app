@@ -343,7 +343,9 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     };
 
     const attemptPlay = (vid: HTMLVideoElement) => {
-      setIsLoading(true);
+      if (vid.readyState < 3) {
+        setIsLoading(true);
+      }
       const playPromise = vid.play();
       if (playPromise !== undefined) {
         playPromise
@@ -373,17 +375,21 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
               setIsLoading(false);
             }
           });
+      } else if (!vid.paused || vid.readyState >= 2) {
+        setIsPlaying(!vid.paused);
+        setIsLoading(false);
       }
     };
 
     if (shouldUseHls) {
       if (Hls.isSupported()) {
+        const canUseWorker = !isSmartTv && typeof window !== 'undefined' && window.location.protocol !== 'file:';
         hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: true,
+          enableWorker: canUseWorker,
+          lowLatencyMode: !isSmartTv,
           backBufferLength: 60,
-          manifestLoadingTimeOut: 12000,
-          manifestLoadingMaxRetry: 3,
+          manifestLoadingTimeOut: 10000,
+          manifestLoadingMaxRetry: 2,
           enableCEA708Captions: true,
           enableSoftwareAES: true,
           capLevelToPlayerSize: false
@@ -483,11 +489,13 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       } else {
         // Native HLS for Safari, Tizen, webOS
         video.src = activeStreamUrl;
+        video.load();
         attemptPlay(video);
       }
     } else {
       // Native Player (Direct MP4 / MKV / TS / Smart TV Hardware decoders)
       video.src = activeStreamUrl;
+      video.load();
       attemptPlay(video);
     }
 
@@ -532,6 +540,11 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       if (hls) {
         hls.destroy();
       }
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {}
       if (natAudio) {
         natAudio.removeEventListener?.('addtrack', syncNativeAudioTracks);
         natAudio.removeEventListener?.('change', syncNativeAudioTracks);
@@ -543,7 +556,51 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         video.textTracks.removeEventListener?.('removetrack', syncNativeTextTracks);
       }
     };
-  }, [activeStreamUrl, streamType, retryKey, shouldUseHls]);
+  }, [activeStreamUrl, streamType, retryKey, shouldUseHls, isSmartTv]);
+
+  // Watchdog to prevent infinite black loading spinner on Smart TVs (Tizen / webOS)
+  useEffect(() => {
+    if (!isLoading || errorMsg) return;
+
+    const fallbackTimer = setTimeout(() => {
+      const vid = videoRef.current;
+      if (!vid) return;
+      if (vid.readyState >= 2) {
+        setIsLoading(false);
+        return;
+      }
+      // If HLS.js is hanging (common on some Smart TV WebViews), fall back to native <video>
+      if (hlsRef.current) {
+        console.warn('HLS loading timeout, falling back to native video decoder...');
+        try {
+          hlsRef.current.destroy();
+        } catch {}
+        hlsRef.current = null;
+        vid.src = activeStreamUrl;
+        vid.load();
+        vid.play().then(() => {
+          setIsPlaying(true);
+          setIsLoading(false);
+        }).catch(() => {});
+      }
+    }, 9000);
+
+    const abortTimer = setTimeout(() => {
+      const vid = videoRef.current;
+      if (vid && vid.readyState >= 2) {
+        setIsLoading(false);
+        return;
+      }
+      setIsLoading(false);
+      setIsPlaying(false);
+      setErrorMsg('Tiempo de espera agotado al cargar el video. Verifica tu conexión o presiona Reintentar.');
+    }, 18000);
+
+    return () => {
+      clearTimeout(fallbackTimer);
+      clearTimeout(abortTimer);
+    };
+  }, [isLoading, errorMsg, activeStreamUrl, retryKey]);
 
   // Measure video dimensions and sync native tracks when loaded
   const handleLoadedMetadata = () => {
@@ -677,6 +734,9 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     if (videoRef.current) {
       setCurrentTime(videoRef.current.currentTime);
       setDuration(videoRef.current.duration || 0);
+      if (isLoading && !videoRef.current.paused && videoRef.current.readyState >= 2) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -874,6 +934,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         onDoubleClick={toggleFullscreen}
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleLoadedMetadata}
+        onLoadedData={() => setIsLoading(false)}
         onWaiting={() => setIsLoading(true)}
         onPlaying={() => {
           setIsPlaying(true);
@@ -890,7 +951,10 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
 
           if (activeStreamUrl) {
             try {
-              const res = await fetch(activeStreamUrl, { method: 'HEAD' });
+              const controller = new AbortController();
+              const headTimeout = setTimeout(() => controller.abort(), 4000);
+              const res = await fetch(activeStreamUrl, { method: 'HEAD', signal: controller.signal });
+              clearTimeout(headTimeout);
               if (!res.ok) {
                 if (res.status === 403) {
                   detail = `HTTP 403 Prohibido: El servidor IPTV ha bloqueado la conexión a través de la nube (Vercel). Cambia a "Modo Directo".`;
