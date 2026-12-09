@@ -49,6 +49,8 @@ export const WebActivationPortal: React.FC<WebActivationPortalProps> = ({
   const [searchMac, setSearchMac] = useState('');
   const [searchResult, setSearchResult] = useState<any | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+  const [confirmDeleteMac, setConfirmDeleteMac] = useState<string | null>(null);
 
   // History of queried and managed MACs
   const [macHistory, setMacHistory] = useState<Array<{ mac: string; name?: string; updatedAt?: string }>>(() => {
@@ -105,12 +107,16 @@ export const WebActivationPortal: React.FC<WebActivationPortalProps> = ({
   };
 
   const clearHistory = () => {
-    if (confirm('¿Vaciar todo el historial de MACs consultadas?')) {
-      setMacHistory([]);
-      try {
-        localStorage.removeItem('iptv_mac_history');
-      } catch {}
+    if (!confirmClearHistory) {
+      setConfirmClearHistory(true);
+      setTimeout(() => setConfirmClearHistory(false), 4000);
+      return;
     }
+    setMacHistory([]);
+    setConfirmClearHistory(false);
+    try {
+      localStorage.removeItem('iptv_mac_history');
+    } catch {}
   };
 
   // Format MAC input as user types
@@ -240,10 +246,11 @@ export const WebActivationPortal: React.FC<WebActivationPortalProps> = ({
   const runCheckMac = async (macToTest: string) => {
     const cleanMac = macToTest.replace(/[^a-fA-F0-9]/g, '');
     if (cleanMac.length !== 12) {
-      alert('Ingresa una MAC válida de 12 dígitos.');
+      setSearchResult({ error: true, message: 'Ingresa una MAC válida de 12 dígitos.' });
       return;
     }
 
+    setConfirmDeleteMac(null);
     setSearchLoading(true);
     setSearchResult(null);
 
@@ -277,19 +284,23 @@ export const WebActivationPortal: React.FC<WebActivationPortalProps> = ({
 
   // Delete playlist by MAC
   const handleDeletePlaylist = async (targetMac: string) => {
-    if (!confirm(`¿Eliminar la playlist asignada a la TV MAC ${targetMac}?`)) return;
+    if (confirmDeleteMac !== targetMac) {
+      setConfirmDeleteMac(targetMac);
+      setTimeout(() => setConfirmDeleteMac(prev => (prev === targetMac ? null : prev)), 4000);
+      return;
+    }
 
+    setConfirmDeleteMac(null);
     try {
       const res = await fetch(`/api/playlist?mac=${encodeURIComponent(targetMac)}`, {
         method: 'DELETE'
       });
       const data = await res.json();
       if (data.success) {
-        alert('Playlist eliminada de la TV correctamente.');
-        setSearchResult(null);
+        setSearchResult({ notFound: true, message: 'Playlist eliminada de la TV correctamente.' });
       }
     } catch (e: any) {
-      alert('Error al eliminar: ' + e.message);
+      setSearchResult({ error: true, message: 'Error al eliminar: ' + (e?.message || 'Error desconocido') });
     }
   };
 
@@ -581,9 +592,11 @@ export const WebActivationPortal: React.FC<WebActivationPortalProps> = ({
                   </span>
                   <button
                     onClick={clearHistory}
-                    className="text-[11px] text-slate-500 hover:text-red-400 transition-colors font-medium cursor-pointer"
+                    className={`text-[11px] transition-colors font-medium cursor-pointer ${
+                      confirmClearHistory ? 'text-red-400 font-bold' : 'text-slate-500 hover:text-red-400'
+                    }`}
                   >
-                    Limpiar historial
+                    {confirmClearHistory ? '¿Confirmar vaciar historial?' : 'Limpiar historial'}
                   </button>
                 </div>
 
@@ -639,10 +652,14 @@ export const WebActivationPortal: React.FC<WebActivationPortalProps> = ({
                       </div>
                       <button
                         onClick={() => handleDeletePlaylist(searchMac)}
-                        className="px-3 py-1.5 rounded-lg bg-red-950/80 border border-red-800 text-red-300 hover:text-white text-xs font-bold flex items-center space-x-1.5"
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center space-x-1.5 transition-colors ${
+                          confirmDeleteMac === searchMac
+                            ? 'bg-red-600 border-red-400 text-white'
+                            : 'bg-red-950/80 border-red-800 text-red-300 hover:text-white'
+                        }`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Eliminar</span>
+                        <span>{confirmDeleteMac === searchMac ? '¿Confirmar eliminar?' : 'Eliminar'}</span>
                       </button>
                     </div>
 

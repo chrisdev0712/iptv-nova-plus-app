@@ -38,6 +38,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({ onSelectAccount,
   const { language, setLanguage, t } = useTranslation();
   const [showLanguageModal, setShowLanguageModal] = useState(false);
   const [showMacModal, setShowMacModal] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(() => isFullscreenActive());
 
   useEffect(() => {
@@ -179,12 +180,16 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({ onSelectAccount,
 
   const handleDeleteAccount = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (window.confirm(t('delete_account_confirm'))) {
-      const updated = accounts.filter(a => a.id !== id);
-      saveAccountsToStorage(updated);
-      if (updated.length === 0) {
-        setIsAdding(true);
-      }
+    setConfirmDeleteId(id);
+  };
+
+  const confirmAccountDeletion = () => {
+    if (!confirmDeleteId) return;
+    const updated = accounts.filter(a => a.id !== confirmDeleteId);
+    saveAccountsToStorage(updated);
+    setConfirmDeleteId(null);
+    if (updated.length === 0) {
+      setIsAdding(true);
     }
   };
 
@@ -659,6 +664,31 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({ onSelectAccount,
                 className="py-2.5 px-6 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-bold text-xs tv-focusable"
               >
                 {t('close')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE ACCOUNT CONFIRMATION MODAL */}
+      {confirmDeleteId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-700 p-6 shadow-2xl space-y-5 text-center">
+            <h3 className="text-lg font-bold text-white">{t('delete_account_confirm')}</h3>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(null)}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm transition-all tv-focusable"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={confirmAccountDeletion}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm transition-all tv-focusable"
+              >
+                {t('btn_delete')}
               </button>
             </div>
           </div>

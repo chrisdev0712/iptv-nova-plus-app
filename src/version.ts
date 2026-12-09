@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.4-b20261209.01';
+export const APP_VERSION = 'v1.0.4-b20261209.02';
 export const APP_BUILD_DATE = '2026-12-09';
 
 if (typeof window !== 'undefined') {
