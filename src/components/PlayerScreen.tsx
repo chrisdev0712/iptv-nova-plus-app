@@ -65,16 +65,9 @@ const formatTrackLabel = (lang?: string, name?: string, fallback = 'Pista'): str
   return String(lang || fallback || '').toUpperCase();
 };
 
-const resolveStreamUrl = (rawUrl: string, useProxy: boolean): string => {
+const resolveStreamUrl = (rawUrl: string): string => {
   if (!rawUrl) return '';
-  const trimmed = rawUrl.trim();
-  // If running in browser over HTTPS, route via Vercel proxy when useProxy is true
-  if (useProxy && typeof window !== 'undefined' && window.location.protocol === 'https:' && (trimmed.startsWith('http://') || trimmed.startsWith('https://'))) {
-    if (!trimmed.startsWith('/')) {
-      return `/api/proxy?url=${encodeURIComponent(trimmed)}`;
-    }
-  }
-  return trimmed;
+  return rawUrl.trim();
 };
 
 export const PlayerScreen: React.FC<PlayerScreenProps> = ({
@@ -121,26 +114,9 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     };
   }, []);
 
-  const [useProxy, setUseProxy] = useState<boolean>(() => {
-    const saved = localStorage.getItem('iptv_use_proxy');
-    if (saved !== null) return saved === 'true';
-    return typeof window !== 'undefined' && window.location.protocol === 'https:';
-  });
-
-  const toggleProxy = useCallback(() => {
-    setUseProxy(prev => {
-      const nextVal = !prev;
-      localStorage.setItem('iptv_use_proxy', String(nextVal));
-      return nextVal;
-    });
-    setErrorMsg(null);
-    setIsLoading(true);
-    setRetryKey(k => k + 1);
-  }, []);
-
   const activeStreamUrl = useMemo(() => {
-    return resolveStreamUrl(streamUrl, useProxy);
-  }, [streamUrl, useProxy]);
+    return resolveStreamUrl(streamUrl);
+  }, [streamUrl]);
 
   const isSmartTv = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -1055,43 +1031,24 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
             </div>
 
             {typeof window !== 'undefined' && (
-              <div className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 p-3.5 rounded-2xl space-y-2.5 text-left">
+              <div className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 p-3.5 rounded-2xl space-y-2 text-left">
                 <div className="flex items-center justify-between">
                   <span className="font-bold flex items-center space-x-1.5 text-xs text-amber-200">
                     <span>⚙️</span>
-                    <span>Opciones de Reproducción Web</span>
+                    <span>Conexión Directa al Servidor IPTV</span>
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-black/60 border border-amber-500/40 text-[10px] font-mono font-bold text-amber-300">
-                    Modo actual: {useProxy ? 'Proxy HTTPS' : 'Directo'}
+                    Directo
                   </span>
                 </div>
 
-                <div className="text-slate-300 leading-relaxed text-[11px] space-y-1">
-                  <p>
-                    {useProxy
-                      ? 'Estás transmitiendo a través del Proxy HTTPS de Vercel. Si tu servidor IPTV bloquea conexiones en la nube o no responde, prueba el Modo Directo.'
-                      : 'Estás conectado en Modo Directo al servidor IPTV (igual que en localhost).'}
-                  </p>
-                  {!useProxy && (
-                    <p className="text-[10px] text-amber-200 bg-black/40 p-2 rounded-lg border border-amber-500/20">
-                      💡 <b>Tip para Chrome / Móvil en Modo Directo:</b> Si el navegador bloquea la reproducción, toca el icono 🔒 al lado de la barra de direcciones &gt; <i>Configuración de sitios</i> &gt; <i>Contenido no seguro</i> &gt; <b>Permitir</b>.
-                    </p>
-                  )}
-                </div>
+                <p className="text-[10.5px] text-amber-200 bg-black/40 p-2 rounded-lg border border-amber-500/20 leading-relaxed">
+                  💡 <b>Tip para Chrome / Navegador Web:</b> Si tu servidor IPTV usa HTTP sin SSL, haz clic en el icono 🔒 o de ajustes al lado de la barra de direcciones &gt; <i>Configuración de sitios</i> &gt; <i>Contenido no seguro</i> &gt; <b>Permitir</b>, o usa nuestra app para <b>Windows (.exe) / Android (.apk) / Smart TV</b>.
+                </p>
 
-                <div className="pt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/20">
-                  <button
-                    onClick={toggleProxy}
-                    className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-md transition-all cursor-pointer flex items-center space-x-1.5"
-                  >
-                    <RotateCw className="w-3.5 h-3.5" />
-                    <span>{useProxy ? 'Cambiar a Modo Directo' : 'Cambiar a Proxy HTTPS'}</span>
-                  </button>
-
-                  <div className="text-[10px] text-slate-400 font-mono truncate max-w-[220px]">
-                    <span className="text-slate-500">Stream: </span>
-                    <span className="text-slate-300">{streamUrl}</span>
-                  </div>
+                <div className="text-[10px] text-slate-400 font-mono truncate">
+                  <span className="text-slate-500">Stream: </span>
+                  <span className="text-slate-300">{streamUrl}</span>
                 </div>
               </div>
             )}

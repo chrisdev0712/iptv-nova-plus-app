@@ -37,6 +37,17 @@ function fetchWithRedirect(targetUrl: string, clientReq: any, clientRes: any, re
     return;
   }
 
+  // Block heavy video/audio stream proxying to protect Vercel bandwidth quota (API/JSON only)
+  const lowerPath = parsed.pathname.toLowerCase();
+  if (/\.(mp4|mkv|ts|m3u8|avi|mov|flv|webm|wmv|mp3|aac)$/.test(lowerPath)) {
+    if (!clientRes.headersSent) {
+      clientRes.status(403).json({
+        error: 'El proxy de video está deshabilitado para proteger el ancho de banda. Usa conexión directa o la app nativa.'
+      });
+    }
+    return;
+  }
+
   const isHttps = parsed.protocol === 'https:';
   const client = isHttps ? https : http;
   const agent = isHttps ? httpsAgent : httpAgent;
@@ -74,9 +85,24 @@ function fetchWithRedirect(targetUrl: string, clientReq: any, clientRes: any, re
         return fetchWithRedirect(redirectUrl, clientReq, clientRes, redirectCount + 1);
       }
 
+      const contentType = (remoteRes.headers['content-type'] || '').toLowerCase();
+      if (
+        contentType.startsWith('video/') ||
+        contentType.startsWith('audio/') ||
+        contentType.includes('mpegurl') ||
+        contentType.includes('mp2t')
+      ) {
+        remoteRes.destroy();
+        if (!clientRes.headersSent) {
+          clientRes.status(403).json({
+            error: 'El proxy de video está deshabilitado para proteger el ancho de banda.'
+          });
+        }
+        return;
+      }
+
       // Check if this is an M3U8 playlist
-      const contentType = remoteRes.headers['content-type'] || '';
-      const isM3u8 = contentType.includes('mpegurl') || parsed.pathname.toLowerCase().endsWith('.m3u8');
+      const isM3u8 = false;
 
       if (isM3u8 && clientReq.method !== 'HEAD') {
         let data = '';
